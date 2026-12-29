@@ -1,0 +1,4 @@
+Violoncelo — gravações tonejs-instruments (Nicholaus Brosowsky),
+https://github.com/nbrosowsky/tonejs-instruments
+Licença CC-BY 3.0: https://creativecommons.org/licenses/by/3.0/
+Convertido para mono MP3 64 kbps, cortado em 8 s com fade-out.
