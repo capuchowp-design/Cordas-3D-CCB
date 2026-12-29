@@ -70,10 +70,12 @@ function buildSax(type){SAX=type;const I=INS[type],D=I.d;ZS=D+1.55;for(const m o
  B=builder();for(let i=0;i<4;i++){const x=sx(i,3.2);sphere(B,[x,3.2,D+1.34],.15);tube(B,[[x,3.2,D+1.3],[x,2.75,D+1.3]],.06,10)}M(B,0,[.95,.68,.28]);
  B=builder();for(let i=0;i<4;i++){tube(B,[spt(i,0),[sx(i,8),8,sz(i,8)],[sx(i,BR),BR,sz(i,BR)],[sx(i,3.3),3.3,D+1.25]],.052-i*.009+(type=='violoncelo'?.012:0),8);sphere(B,[sx(i,3.2),3.2,D+1.25],.09)}M(B,1,SILVER);
  B=builder();if(type=='violoncelo'){tube(B,[[0,0,0],[0,-1,0]],.09,10);M(B,1,SILVER)}else{tube(B,[[-2.1,1,D+.9],[-1.4,.4,D+.95],[-.55,.3,D+.8]],[.35,.55,.3],16);M(B,4,DARK)}
- // bow (moves and tilts while playing)
- B=builder();tube(B,Array.from({length:25},(_,i)=>{const t=i/24;return[-5.5+11*t,5.5,.75-.3*Math.sin(Math.PI*t)]}),.1,10);M(B,7,[.22,.06,.02],{bow:1});
+ // bow (moves and tilts while playing): frog on the high-string side
+ // (+x, right in the frame), tip toward the low strings (-x) — mirrored
+ // after W's phone test ("ele sobe do lado da corda mais aguda")
+ B=builder();tube(B,Array.from({length:25},(_,i)=>{const t=i/24;return[5.5-11*t,5.5,.75-.3*Math.sin(Math.PI*t)]}),.1,10);M(B,7,[.22,.06,.02],{bow:1});
  B=builder();slab(B,5.43,5.57,5.3,5.3,.07,.07,.05);M(B,2,[.88,.84,.72],{bow:1});
- B=builder();tube(B,[[-5.1,5.5,.02],[-5.1,5.5,.75]],.27,10);tube(B,[[5.5,5.5,.02],[5.5,5.5,.75]],.15,10);M(B,4,DARK,{bow:1});
+ B=builder();tube(B,[[5.1,5.5,.02],[5.1,5.5,.75]],.27,10);tube(B,[[-5.5,5.5,.02],[-5.5,5.5,.75]],.15,10);M(B,4,DARK,{bow:1});
 }
 // ---------- textures
 function makeTex(w,h,paint){const c=document.createElement('canvas');c.width=w;c.height=h;paint(c.getContext('2d'),w,h);const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,c);gl.generateMipmap(gl.TEXTURE_2D);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);return t}
@@ -161,9 +163,17 @@ const U=(p,n)=>gl.getUniformLocation(p,n);
 let VP,EYE,FDIST,VIEW='keys';
 const css=c=>`rgb(${c.map(v=>Math.round(v*255))})`;
 function camera(u,T){// u: 0 cover pose, 1 playing pose
- const sway=Math.sin(T*.35)*3,az=lerp(-105+T*9,8+sway*.6,u)*Math.PI/180,el=lerp(3,9,u)*Math.PI/180,dist=lerp(40,VIEW=='keys'?(SAX!='soprano'?42.6:46):58,u);
-  const full=VIEW!='keys',zm=full?0:clamp((T-INTRO+.3)/2.4,0,1),z=zm*zm*(3-2*zm),tgt=[0,lerp(lerp(9,full?11.4:11.6,u),11.5,z),.8],d=full?dist:lerp(lerp(40,45,u),34,z),az2=az+.1*u,el2=lerp(3,full?-5:-11,u)*Math.PI/180;EYE=add(tgt,mul([Math.sin(az2)*Math.cos(el2),Math.sin(el2),Math.cos(az2)*Math.cos(el2)],d));FDIST=d-1.5;
- VP=mmul(persp(30*Math.PI/180,W/H,2,200),look(EYE,tgt,[0,1,0]))}
+ // Playing pose is half-diagonal (camera roll): scroll leaning up-right,
+ // body down-left, so the nut / start of the fingerboard (open strings)
+ // stays visible below the score panel and the bow's high-string side
+ // sits lower in the frame, as W asked after her phone test.
+ const sway=Math.sin(T*.35)*3,az=lerp(-105+T*9,5+sway*.6,u)*Math.PI/180,dist=lerp(40,68,u);
+  const full=VIEW!='keys',zm=full?0:clamp((T-INTRO+.3)/2.4,0,1),z=zm*zm*(3-2*zm),
+  tgt=[lerp(0,full?-.35:-.75,u),full?lerp(9,10.3,u):lerp(lerp(9,10.4,u),10,z),.8],
+  d=full?dist:lerp(lerp(40,48,u),56,z),az2=az+.06*u,el2=lerp(3,full?-3:-7,u)*Math.PI/180,
+  roll=lerp(0,27,u)*Math.PI/180;
+ EYE=add(tgt,mul([Math.sin(az2)*Math.cos(el2),Math.sin(el2),Math.cos(az2)*Math.cos(el2)],d));FDIST=d-1.5;
+ VP=mmul(persp(30*Math.PI/180,W/H,2,200),look(EYE,tgt,[-Math.sin(roll),Math.cos(roll),0]))}
 function project(p){const v=[0,1,2,3].map(i=>VP[i]*p[0]+VP[4+i]*p[1]+VP[8+i]*p[2]+VP[12+i]);return[(v[0]/v[3]*.5+.5)*W,(.5-v[1]/v[3]*.5)*H]}
 function render3d(u,T,press,gp,gamt){camera(u,T);
  const c=[0,9,0],SV=mmul(ortho(13,1,70),look(add(c,mul(nrm([-.5,.6,.65]),35)),c,[0,1,0]));
@@ -234,7 +244,10 @@ function frame(T){const t=T-INTRO-LEADIN,m=clamp((T-2.3)/(INTRO-2.3),0,1),u=m<.5
  const sounding=n&&t<n.e+.25,env=sounding?clamp((t-n.t)/.08,0,1):0,cur=n?place(n.m,SONG.fifths<0):{i:1.5,s:0},nx=SONG.notes[i+1];
  const prevS=SONG.notes[i-1]?place(SONG.notes[i-1].m,0).i:cur.i,si=lerp(prevS,cur.i,n?clamp((t-n.t)/.1,0,1):1);
  const bp=n?lerp(n.p0,n.p1,clamp((t-n.t)/Math.max(.05,n.e-n.t),0,1)):0,bx0=(si-1.5)*.46,z=sz(si,5.5)+(si>.5&&si<2.5?.1:0);
- const press={mv:[bx0+5-10*bp,0,z],tilt:-(si-1.5)*.17,tx:bx0};
+ // Down-bow (bp 0->1) travels frog->tip: with the frog anchored on the
+ // high-string side the bow body shifts toward that side; up-bow returns.
+ // Travel is shortened so neither end leaves the diagonal frame.
+ const press={mv:[bx0-2.8+5.6*bp,0,z],tilt:-(si-1.5)*.17,tx:bx0};
  render3d(u,T,press,[0,10,3],0);
  const bg=x2.createRadialGradient(430,700,30,360,700,850);bg.addColorStop(0,'#4a4f61');bg.addColorStop(.45,'#232631');bg.addColorStop(1,'#0c0d12');x2.fillStyle=bg;x2.fillRect(0,0,W,H);
  let q=11;const r=()=>(q=(q*16807)%2147483647)/2147483647;for(let k=0;k<18;k++){const x=r()*W,y=300+r()*900,s=14+r()*50,g=x2.createRadialGradient(x+Math.sin(T*.2+k)*8,y,s*.6,x+Math.sin(T*.2+k)*8,y,s),cl=k%3?RGB:'255,190,120';g.addColorStop(0,`rgba(${cl},${.03+r()*.05})`);g.addColorStop(1,`rgba(${cl},0)`);x2.fillStyle=g;x2.fillRect(x-s-9,y-s,s*2+18,s*2)}
