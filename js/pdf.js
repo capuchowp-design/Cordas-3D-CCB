@@ -1,9 +1,12 @@
 /* Cordas 3D CCB — PDF da partitura, gerado no próprio navegador, sem
    biblioteca externa: PDF vetorial A4 com a pauta da voz e do instrumento
    escolhidos (clave de Sol no violino, Dó na viola, Fá no violoncelo),
-   armadura, CORDA + DEDO sob cada nota (mesma tabela place() de
-   js/music.js que anima o 3D, em preto e branco como o PDF do Sax),
-   arcada sobre a nota, nome da nota e letra. Sem trava por enquanto — o
+   armadura, DIAGRAMA DO ESPELHO sob cada nota (mesma tabela place() de
+   js/music.js que anima o 3D, em preto e branco como o PDF do Sax):
+   pensado para o leigo VER onde o dedo vai — 4 cordas nomeadas, bolinha
+   preta grande com o número do dedo dentro (círculo vazado com 0 = corda
+   solta) e, embaixo, a leitura em palavras ("corda Ré / dedo 2").
+   Arcada sobre a nota, nome da nota e letra. Sem trava por enquanto — o
    Pro/preço deste aplicativo ainda não foi aprovado; a estrutura permite
    travar depois igual ao Sax. Limites honestos: notação simples (sem
    ligaduras de frase desenhadas, hastes sem feixe), uma voz por vez. */
@@ -56,25 +59,48 @@
     }
     if (!measures.length) measures.push({ from: 0, beats: 4, notes: song.notes });
 
+    /* Compasso muito denso (mais de 9 notas) é partido em trechos que
+       cabem num sistema sem apertar os diagramas; a barra de compasso só
+       aparece no fim de verdade do compasso. */
+    const segments = [];
+    for (const m of measures) {
+      if (m.notes.length <= 9) { segments.push({ ...m, endBar: true }); continue; }
+      for (let i = 0; i < m.notes.length; i += 9) {
+        const chunk = m.notes.slice(i, i + 9);
+        const from = i === 0 ? m.from : (chunk[0].q || 0);
+        const to = i + 9 < m.notes.length ? (m.notes[i + 9].q || 0) : m.from + m.beats;
+        segments.push({ from, beats: Math.max(0.5, to - from), notes: chunk, endBar: i + 9 >= m.notes.length });
+      }
+    }
+
     const HEAD = 34 + sig * 8;
     const systems = []; let cur = [], curW = 0;
-    for (const m of measures) {
-      const w = Math.max(56, m.beats * 26, m.notes.length * 34);
+    for (const m of segments) {
+      const w = Math.max(64, m.beats * 30, m.notes.length * 46);
       if (cur.length && HEAD + curW + w > CW) { systems.push(cur); cur = []; curW = 0; }
       cur.push({ ...m, w }); curW += w;
     }
     if (cur.length) systems.push(cur);
 
-    const GAP = 7, STAFF = GAP * 4, SYS_H = 118;
-    const pages = [[]]; let y = PH - 196;
+    const GAP = 7, STAFF = GAP * 4, SYS_H = 178;
+    const pages = [[]]; let y = PH - 262;
     const newPage = () => { pages.push([]); y = PH - 64; };
 
     const line = (c, x1, y1, x2, y2, w) => c.push(`${w || 0.7} w ${x1.toFixed(1)} ${y1.toFixed(1)} m ${x2.toFixed(1)} ${y2.toFixed(1)} l S`);
-    const text = (c, s, x, yy, size, bold, align) => {
+    const text = (c, s, x, yy, size, bold, align, white) => {
       const w = textW(s, size, bold);
       const tx = align === 'center' ? x - w / 2 : align === 'right' ? x - w : x;
-      c.push(`BT /${bold ? 'F2' : 'F1'} ${size} Tf 0 0 0 rg ${tx.toFixed(1)} ${yy.toFixed(1)} Td (${esc(s)}) Tj ET`);
+      c.push(`BT /${bold ? 'F2' : 'F1'} ${size} Tf ${white ? '1 1 1' : '0 0 0'} rg ${tx.toFixed(1)} ${yy.toFixed(1)} Td (${esc(s)}) Tj ET`);
     };
+    function circle(c, cx, cy, r, fill) {
+      const k = 0.5523 * r;
+      c.push(`${(cx - r).toFixed(1)} ${cy.toFixed(1)} m ` +
+        `${(cx - r).toFixed(1)} ${(cy + k).toFixed(1)} ${(cx - k).toFixed(1)} ${(cy + r).toFixed(1)} ${cx.toFixed(1)} ${(cy + r).toFixed(1)} c ` +
+        `${(cx + k).toFixed(1)} ${(cy + r).toFixed(1)} ${(cx + r).toFixed(1)} ${(cy + k).toFixed(1)} ${(cx + r).toFixed(1)} ${cy.toFixed(1)} c ` +
+        `${(cx + r).toFixed(1)} ${(cy - k).toFixed(1)} ${(cx + k).toFixed(1)} ${(cy - r).toFixed(1)} ${cx.toFixed(1)} ${(cy - r).toFixed(1)} c ` +
+        `${(cx - k).toFixed(1)} ${(cy - r).toFixed(1)} ${(cx - r).toFixed(1)} ${(cy - k).toFixed(1)} ${(cx - r).toFixed(1)} ${cy.toFixed(1)} c ` +
+        (fill ? 'f' : 'S'));
+    }
     function clefG(c, x, bottom) {
       const s = GAP / 8, X = v => (x + v * s).toFixed(1), Y = v => (bottom + GAP + v * s).toFixed(1);
       c.push('1.3 w 0 0 0 RG',
@@ -118,14 +144,54 @@
         `${(x - rx * k).toFixed(1)} ${(yy - ry).toFixed(1)} ${(x - rx).toFixed(1)} ${(yy - ry * k).toFixed(1)} ${(x - rx).toFixed(1)} ${yy.toFixed(1)} c ` +
         (hollow ? '1.1 w S' : 'f'));
     }
-    /* corda+dedo sob a nota, preto e branco: caixinha com o nome da corda
-       e o dedo (0 = corda solta) */
+    /* Diagrama do espelho, preto e branco e grande (38×56 pt na escala 1):
+       4 cordas verticais nomeadas (grave à esquerda, aguda à direita),
+       pestana grossa no topo, linhas claras de posição e a bolinha onde o
+       dedo aperta — preta, com o número do dedo em branco dentro; corda
+       solta é círculo vazado com 0 junto à pestana. A altura da bolinha é
+       proporcional à distância da pestana (s semitons, escala física da
+       corda), então dá para comparar uma nota com a seguinte. */
+    const STR_X = [-13.5, -4.5, 4.5, 13.5];
+    const fingerY = (nutY, s, sc) =>
+      nutY - (6 + 32 * (1 - Math.pow(2, -Math.min(s, 9) / 12)) / (1 - Math.pow(2, -8 / 12))) * sc;
+    function fingerboard(c, px, top, pl, sc) {
+      const nutY = top - 11 * sc, botY = top - 56 * sc, half = 17.5 * sc;
+      for (let i = 0; i < 4; i++) { /* nome cabe na largura da corda, sem encostar no vizinho */
+        const size = Math.min(6.4, 8.6 / (textW(I.names[i], 10, true) / 10)) * sc;
+        text(c, I.names[i], px + STR_X[i] * sc, top - 6 * sc, size, true, 'center');
+      }
+      c.push('0 0 0 RG 0.94 0.94 0.94 rg 0.8 w ' +
+        `${(px - half).toFixed(1)} ${botY.toFixed(1)} ${(2 * half).toFixed(1)} ${(nutY - botY).toFixed(1)} re B`);
+      for (let s = 1; s <= 7; s++) { /* marcações de posição */
+        const yy = fingerY(nutY, s, sc);
+        c.push(`0.78 0.78 0.78 RG 0.5 w ${(px - half + 1.5 * sc).toFixed(1)} ${yy.toFixed(1)} m ` +
+          `${(px + half - 1.5 * sc).toFixed(1)} ${yy.toFixed(1)} l S`);
+      }
+      c.push('0 0 0 RG 0 0 0 rg');
+      for (let i = 0; i < 4; i++)
+        line(c, px + STR_X[i] * sc, nutY, px + STR_X[i] * sc, botY, (1.15 - i * 0.2) * sc);
+      line(c, px - half, nutY, px + half, nutY, 2.4 * sc);   /* pestana */
+      line(c, px - half, botY, px + half, botY, 1 * sc);     /* fim do espelho */
+      const bx = px + STR_X[pl.i] * sc, by = fingerY(nutY, pl.s, sc), r = 6.3 * sc;
+      if (pl.f === 0) {
+        c.push('1 1 1 rg');
+        circle(c, bx, by, r, true); /* fundo branco: a pestana não atravessa o 0 */
+        c.push(`0 0 0 RG ${(1.5 * sc).toFixed(2)} w`);
+        circle(c, bx, by, r, false);
+        text(c, '0', bx, by - 3 * sc, 8.5 * sc, true, 'center');
+      } else {
+        c.push('0 0 0 rg 0 0 0 RG');
+        circle(c, bx, by, r, true);
+        text(c, String(pl.f), bx, by - 3 * sc, 8.5 * sc, true, 'center', true);
+      }
+      c.push('0 0 0 RG 0 0 0 rg');
+    }
+    /* sob cada nota: o diagrama e, embaixo, a leitura em palavras */
     function fingering(c, px, top, n) {
       const pl = CordasMusic.place(n.w, ins, flat);
-      const label = I.names[pl.i] + ' ' + pl.f;
-      c.push('0 0 0 RG 1 1 1 rg 0.7 w ' +
-        `${(px - 13).toFixed(1)} ${(top - 15).toFixed(1)} 26 15 re B`);
-      text(c, label, px, top - 11.5, 7.5, true, 'center');
+      fingerboard(c, px, top, pl, 1);
+      text(c, 'corda ' + I.names[pl.i], px, top - 67, 8, true, 'center');
+      text(c, pl.f === 0 ? 'solta' : 'dedo ' + pl.f, px, top - 78, 8, true, 'center');
       return pl;
     }
     function bowingMark(c, px, yy, dir) {
@@ -140,7 +206,7 @@
     }
 
     for (const sys of systems) {
-      if (y - SYS_H < 56) newPage();
+      if (y < 216) newPage(); /* letra do sistema acima do rodapé */
       const c = pages[pages.length - 1];
       const bottom = y - STAFF - 22;
       const stepY = st => bottom + (st - baseStep) * GAP / 2;
@@ -153,18 +219,23 @@
       else clefF(c, MX + 10, bottom);
       /* armadura: passos diatônicos dos acidentes por clave */
       const orderG = flat ? [34, 37, 33, 36, 32, 35, 31] : [38, 35, 39, 36, 33, 37, 34];
-      const shift = baseStep - 30;
-      const order = orderG.map(s => s + shift + (clefKind === 'do' ? 7 : clefKind === 'fa' ? 14 : 0));
+      const order = orderG.map(s => s + (clefKind === 'do' ? -7 : clefKind === 'fa' ? -14 : 0));
       for (let s = 0; s < sig; s++)
         text(c, flat ? 'b' : '#', MX + 27 + s * 8, stepY(order[s]) - 3.5, 11, false, 'center');
       let x = MX + HEAD;
       for (const m of sys) {
-        const mw = m.w * scale, x0 = x + 10, x1 = x + mw - 6;
-        let prevPx = -Infinity;
-        for (const n of m.notes) {
+        const mw = m.w * scale, x0 = x + 22, x1 = x + mw - 22;
+        /* centros das notas: pelo ritmo, mas nunca a menos de 44 pt um do
+           outro (o diagrama tem 38 pt de largura) nem fora do compasso */
+        const pxs = m.notes.map(n => {
           const frac = m.beats ? ((n.q || 0) - m.from) / m.beats : 0;
-          const px = Math.max(x0 + frac * Math.max(8, x1 - x0), prevPx + 29);
-          prevPx = px;
+          return m.notes.length === 1 ? (x0 + x1) / 2 : x0 + frac * Math.max(8, x1 - x0);
+        });
+        for (let i = 1; i < pxs.length; i++) pxs[i] = Math.max(pxs[i], pxs[i - 1] + 44);
+        for (let i = pxs.length - 1; i >= 0; i--)
+          pxs[i] = Math.min(pxs[i], i === pxs.length - 1 ? x1 : pxs[i + 1] - 44);
+        m.notes.forEach((n, ni) => {
+          const px = pxs[ni];
           const table = flat ? STEPS_F : STEPS, letter = table[((n.w % 12) + 12) % 12];
           const step = Math.floor(n.w / 12 - 1) * 7 + letter, py = stepY(step);
           for (let st = baseStep - 2; st >= step; st -= 2) line(c, px - 7, stepY(st), px + 7, stepY(st), 0.7);
@@ -174,7 +245,8 @@
           const keyAlt = altered.includes(letter) ? (flat ? -1 : 1) : 0;
           if (alt !== keyAlt) text(c, alt > 0 ? '#' : alt < 0 ? 'b' : 'n', px - 10, py - 3.5, 10, false, 'center');
           noteHead(c, px, py, n.beats >= 1.9);
-          const up = step < baseStep + 4, sx = up ? px + 4.3 : px - 4.3, ey = py + (up ? 24 : -24);
+          const up = step < baseStep + 4, sx = up ? px + 4.3 : px - 4.3;
+          const ey = up ? py + 24 : Math.max(py - 24, bottom - 4); /* haste não invade o diagrama */
           line(c, sx, py, sx, ey, 0.9);
           const flags = n.beats < 0.3 ? 2 : n.beats < 0.8 ? 1 : 0;
           for (let f = 0; f < flags; f++) {
@@ -185,11 +257,11 @@
             c.push(`${(px + 8.5).toFixed(1)} ${(py + 2).toFixed(1)} m ${(px + 10.2).toFixed(1)} ${(py + 2).toFixed(1)} l 1.7 w S`);
           if (!n.slurred && n.dir) bowingMark(c, px, bottom + STAFF + 13, n.dir);
           fingering(c, px, bottom - 9, n);
-          text(c, noteName(n.w), px, bottom - 36, 7.5, true, 'center');
-          if (n.lyr) text(c, n.lyr, px, bottom - 47, 7, false, 'center');
-        }
+          text(c, noteName(n.w), px, bottom - 101, 8, true, 'center');
+          if (n.lyr) text(c, n.lyr, px, bottom - 113, 7.5, false, 'center');
+        });
         x += mw;
-        line(c, x, bottom, x, bottom + STAFF, 0.8);
+        if (m.endBar) line(c, x, bottom, x, bottom + STAFF, 0.8);
       }
       y -= SYS_H;
     }
@@ -198,16 +270,28 @@
     const sub = [meta.credit, 'Partitura para ' + INSNAME[ins] + ' - voz ' + song.voice]
       .filter(Boolean).join('  ·  ');
     text(head, sub, PW / 2, PH - 70, 10.5, false, 'center');
-    /* legenda da digitação e das arcadas (1ª página) */
-    const lx = MX, ly = PH - 96;
-    text(head, 'Digitação embaixo de cada nota:', lx, ly, 10, true, 'left');
-    text(head, 'nome da corda + dedo (0 = corda solta, 1 = indicador, 2 = médio, 3 = anelar, 4 = mindinho).', lx, ly - 14, 9.5, false, 'left');
-    text(head, 'Cordas do ' + INSNAME[ins] + ', da grave para a aguda: ' + I.names.join(' - ') + '.', lx, ly - 28, 9.5, false, 'left');
-    bowingMark(head, lx + 6, ly - 44, 1);
-    text(head, '= arco para baixo (talão para a ponta)', lx + 16, ly - 47, 9.5, false, 'left');
-    bowingMark(head, lx + 250, ly - 44, -1);
-    text(head, '= arco para cima (ponta para o talão)', lx + 260, ly - 47, 9.5, false, 'left');
-    text(head, 'Nota sem sinal de arco: continua na mesma arcada (legato).', lx, ly - 64, 9.5, false, 'left');
+    /* legenda grande da digitação e das arcadas (1ª página), com dois
+       diagramas de exemplo no mesmo desenho usado sob as notas */
+    const lx = MX, ly = PH - 94;
+    text(head, 'Como ler a digitação (embaixo de cada nota):', lx, ly, 11, true, 'left');
+    const exTop = ly - 12, exScale = 1.35;
+    fingerboard(head, lx + 30, exTop, { i: 2, s: 4, f: 2 }, exScale);
+    fingerboard(head, lx + 92, exTop, { i: 1, s: 0, f: 0 }, exScale);
+    text(head, 'dedo apertado', lx + 30, exTop - 56 * exScale - 12, 8, true, 'center');
+    text(head, 'corda solta', lx + 92, exTop - 56 * exScale - 12, 8, true, 'center');
+    const tx = lx + 132;
+    text(head, 'Bolinha preta: aperte a corda bem ali. O número dentro é o dedo', tx, ly - 24, 9.5, false, 'left');
+    text(head, '(1 = indicador, 2 = médio, 3 = anelar, 4 = mindinho).', tx, ly - 38, 9.5, false, 'left');
+    text(head, 'Círculo com 0: corda solta, não aperte nada.', tx, ly - 54, 9.5, false, 'left');
+    text(head, 'Cordas do ' + INSNAME[ins] + ', da grave para a aguda: ' + I.names.join(' - '), tx, ly - 70, 9.5, false, 'left');
+    text(head, '(os nomes estão escritos em cima de cada desenho).', tx, ly - 84, 9.5, false, 'left');
+    text(head, 'Embaixo de cada desenho vem escrito, por exemplo:', tx, ly - 100, 9.5, false, 'left');
+    text(head, '"corda ' + I.names[2] + ' / dedo 2".', tx, ly - 114, 9.5, true, 'left');
+    bowingMark(head, lx + 6, ly - 130, 1);
+    text(head, '= arco para baixo (talão para a ponta)', lx + 16, ly - 133, 9.5, false, 'left');
+    bowingMark(head, lx + 262, ly - 130, -1);
+    text(head, '= arco para cima (ponta para o talão)', lx + 272, ly - 133, 9.5, false, 'left');
+    text(head, 'Nota sem sinal de arco: continua na mesma arcada (legato).', lx, ly - 148, 9.5, false, 'left');
     pages[0] = head.concat(pages[0]);
     pages.forEach((c, i) => {
       text(c, 'Cordas 3D CCB', MX, 34, 8.5, false, 'left');
