@@ -160,18 +160,21 @@ gl.bindFramebuffer(gl.FRAMEBUFFER,msF);rb(gl.RGBA8,gl.COLOR_ATTACHMENT0);rb(gl.D
 function rt(int,att,f){const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);gl.texStorage2D(gl.TEXTURE_2D,1,int,W,H);for(const[k,v]of[['MIN_FILTER',f],['MAG_FILTER',f],['WRAP_S',gl.CLAMP_TO_EDGE],['WRAP_T',gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,gl['TEXTURE_'+k],v);gl.framebufferTexture2D(gl.FRAMEBUFFER,att,gl.TEXTURE_2D,t,0);return t}
 gl.bindFramebuffer(gl.FRAMEBUFFER,rsF);const colT=rt(gl.RGBA8,gl.COLOR_ATTACHMENT0,gl.LINEAR),depT=rt(gl.DEPTH_COMPONENT24,gl.DEPTH_ATTACHMENT,gl.NEAREST);
 const U=(p,n)=>gl.getUniformLocation(p,n);
-let VP,EYE,FDIST,VIEW='keys';
+let VP,EYE,FDIST,VIEW='full',viewMix=0; // viewMix: 0 distant (bow), 1 zoom (fingering)
 const css=c=>`rgb(${c.map(v=>Math.round(v*255))})`;
 function camera(u,T){// u: 0 cover pose, 1 playing pose
  // Playing pose is half-diagonal (camera roll): scroll leaning up-right,
  // body down-left, so the nut / start of the fingerboard (open strings)
  // stays visible below the score panel and the bow's high-string side
  // sits lower in the frame, as W asked after her phone test.
- const sway=Math.sin(T*.35)*3,az=lerp(-105+T*9,5+sway*.6,u)*Math.PI/180,dist=lerp(40,68,u);
-  const full=VIEW!='keys',zm=full?0:clamp((T-INTRO+.3)/2.4,0,1),z=zm*zm*(3-2*zm),
-  tgt=[lerp(0,full?-.35:-.75,u),full?lerp(9,10.3,u):lerp(lerp(9,10.4,u),10,z),.8],
-  d=full?dist:lerp(lerp(40,48,u),56,z),az2=az+.06*u,el2=lerp(3,full?-3:-7,u)*Math.PI/180,
-  roll=lerp(0,27,u)*Math.PI/180;
+ // Two user framings, blended smoothly by viewMix: distant shows the whole
+ // instrument and bow; zoom moves in close on the fingerboard so the note
+ // being fingered stands out (the bow may leave the frame, as W allowed).
+ const sway=Math.sin(T*.35)*3,az=lerp(-105+T*9,5+sway*.6,u)*Math.PI/180,m=viewMix,
+  poseTgt=[lerp(-.35,0,m),lerp(10.3,12.9,m),.8],
+  tgt=[lerp(0,poseTgt[0],u),lerp(9,poseTgt[1],u),.8],
+  d=lerp(40,lerp(68,34,m),u),az2=az+.06*u,el2=lerp(3,lerp(-3,-5,m),u)*Math.PI/180,
+  roll=lerp(0,lerp(27,24,m),u)*Math.PI/180;
  EYE=add(tgt,mul([Math.sin(az2)*Math.cos(el2),Math.sin(el2),Math.cos(az2)*Math.cos(el2)],d));FDIST=d-1.5;
  VP=mmul(persp(30*Math.PI/180,W/H,2,200),look(EYE,tgt,[-Math.sin(roll),Math.cos(roll),0]))}
 function project(p){const v=[0,1,2,3].map(i=>VP[i]*p[0]+VP[4+i]*p[1]+VP[8+i]*p[2]+VP[12+i]);return[(v[0]/v[3]*.5+.5)*W,(.5-v[1]/v[3]*.5)*H]}
@@ -260,9 +263,9 @@ function frame(T){const t=T-INTRO-LEADIN,m=clamp((T-2.3)/(INTRO-2.3),0,1),u=m<.5
  // strings in colour, finger on the fingerboard, next note as a ring
  if(u>.98){x2.globalCompositeOperation='source-over';x2.globalAlpha=1;x2.lineCap='round';
   const line=(a,b,c,w,al)=>{const p=project(a),q=project(b);x2.globalAlpha=al;x2.strokeStyle=c;x2.lineWidth=w;x2.beginPath();x2.moveTo(...p);x2.lineTo(...q);x2.stroke();x2.globalAlpha=1};
-  if(sounding){const a=spt(cur.i,cur.s),b=spt(cur.i,0);b[1]=BR;b[0]=sx(cur.i,BR);b[2]=sz(cur.i,BR);x2.shadowColor=css(SCOL[cur.i]);x2.shadowBlur=18;line(a,b,css(SCOL[cur.i]),5,env);x2.shadowBlur=0}
-  const dot=(c,r,solid)=>{const p=project(add(spt(c.i,c.s),[0,0,.12]));x2.beginPath();x2.arc(p[0],p[1],r,0,7);if(solid){x2.fillStyle=css(SCOL[c.i]);x2.fill();x2.lineWidth=3;x2.strokeStyle='#fff';x2.stroke();txt(String(c.f),p[0],p[1]+1,r*1.25,'#fff',800)}else{x2.lineWidth=3;x2.strokeStyle=css(SCOL[c.i]);x2.stroke()}};
-  if(nx)dot(place(nx.m,SONG.fifths<0),14,false);if(sounding)dot(cur,21,true)}
+  if(sounding){const a=spt(cur.i,cur.s),b=spt(cur.i,0);b[1]=BR;b[0]=sx(cur.i,BR);b[2]=sz(cur.i,BR);x2.shadowColor=css(SCOL[cur.i]);x2.shadowBlur=18+14*viewMix;line(a,b,css(SCOL[cur.i]),5+3.5*viewMix,env);x2.shadowBlur=0}
+  const dot=(c,r,solid)=>{const p=project(add(spt(c.i,c.s),[0,0,.12]));x2.beginPath();x2.arc(p[0],p[1],r,0,7);if(solid){x2.shadowColor=css(SCOL[c.i]);x2.shadowBlur=16*viewMix;x2.fillStyle=css(SCOL[c.i]);x2.fill();x2.shadowBlur=0;x2.lineWidth=3+1.5*viewMix;x2.strokeStyle='#fff';x2.stroke();txt(String(c.f),p[0],p[1]+1,r*1.25,'#fff',800)}else{x2.globalAlpha=.55;x2.lineWidth=3;x2.strokeStyle=css(SCOL[c.i]);x2.stroke();x2.globalAlpha=1}};
+  if(nx)dot(place(nx.m,SONG.fifths<0),14+5*viewMix,false);if(sounding)dot(cur,21+8*viewMix,true)}
  x2.restore();
  const v=x2.createRadialGradient(360,640,400,360,640,880);v.addColorStop(0,'rgba(0,0,0,0)');v.addColorStop(1,'rgba(0,0,0,.62)');x2.fillStyle=v;x2.fillRect(0,0,W,H);
  panel(t,clamp((T-INTRO+.7)/.7,0,1),i);
@@ -467,7 +470,11 @@ function renderSynth(ctx, sr, len) {
   // fallback sintetizado do modelo (sem samples): corda com vibrato suave
   const buf = ctx.createBuffer(2, len, sr), L = buf.getChannelData(0), R = buf.getChannelData(1);
   const add = (t, e, w, gain) => {
-    const f = freq(w), a = Math.floor(t * sr), b = Math.min(len, Math.ceil((e + .25) * sr));
+    // mesmo relógio do vídeo e do solo com samples: a música só começa
+    // depois da capa (INTRO) e da contagem (LEADIN) — o acompanhamento
+    // não pode soar antes da primeira nota da voz solo (correção de W)
+    const f = freq(w), a = Math.floor((t + INTRO + LEADIN) * sr),
+      b = Math.min(len, Math.ceil((e + INTRO + LEADIN + .25) * sr));
     let ph = 0;
     for (let i = a; i < b; i++) {
       const x = (i - a) / sr, d = e - t;
@@ -576,9 +583,16 @@ function draw() {
   $('seek').value = total() ? Math.round(1000 * T / total()) : 0;
   $('time').textContent = `${Math.floor(T / 60)}:${String(Math.floor(T % 60)).padStart(2, '0')} / ${Math.floor(total() / 60)}:${String(Math.floor(total() % 60)).padStart(2, '0')}`;
 }
-let lastDraw = 0;
+let lastDraw = 0, lastMix = 0;
 function loop(now) {
   requestAnimationFrame(loop);
+  // troca de enquadramento suave, sem tranco (vale também na gravação)
+  const target = VIEW === 'keys' ? 1 : 0;
+  if (viewMix !== target) {
+    const dt = lastMix ? Math.min(100, now - lastMix) : 16;
+    viewMix += Math.sign(target - viewMix) * Math.min(Math.abs(target - viewMix), dt / 650);
+  }
+  lastMix = now;
   if (LITE && !playing && now - lastDraw < 100) return;
   if (LITE && playing && now - lastDraw < 33) return;
   lastDraw = now; draw();
@@ -744,6 +758,7 @@ $('install').onclick = async () => { if (installPrompt) { installPrompt.prompt()
   if (q.get('ins')) $('ins').value = q.get('ins');
   if (q.get('voice')) $('voice').value = q.get('voice');
   if (q.get('view')) { $('view').value = q.get('view'); VIEW = q.get('view') }
+  viewMix = VIEW === 'keys' ? 1 : 0;
   if (q.get('verse')) $('verse').value = q.get('verse');
   if (q.get('lite')) { $('lite').checked = q.get('lite') === '1'; LITE = $('lite').checked }
   buildSax($('ins').value); setColor($('color').value);
